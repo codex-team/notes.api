@@ -264,6 +264,14 @@ export default class NoteService {
   }
 
   /**
+   * Get ids of the note and of all its parent notes up to the root, starting from the note itself
+   * @param noteId - id of the current note
+   */
+  public async getNoteWithAncestorsIds(noteId: NoteInternalId): Promise<NoteInternalId[]> {
+    return await this.noteRelationsRepository.getNoteWithAncestorsIds(noteId);
+  }
+
+  /**
    * Returns recent notes visited by user, ordered by time of last visit
    * @param userId - id of the user
    * @param page - number of current page

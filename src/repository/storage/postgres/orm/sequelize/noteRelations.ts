@@ -212,21 +212,26 @@ export default class NoteRelationsSequelizeStorage {
   };
 
   /**
-   * Get all parent notes of a note that a user has access to,
-   * where the user has access to.
+   * Get ids of the parent notes of a note, from the root note to the closest parent
    * @param noteId - the ID of the note.
    */
   public async getNoteParentsIds(noteId: NoteInternalId): Promise<NoteInternalId[]> {
-    // Query to get all parent notes of a note.
-    // The query uses a recursive common table expression (CTE) to get all parent notes of a note.
-    // It starts from the note with the ID :startNoteId and recursively gets all parent notes.
-    // It returns a list of note ID and parent ID of the note.
+    const noteIds = await this.getNoteWithAncestorsIds(noteId);
+
+    return noteIds.slice(1).reverse();
+  }
+
+  /**
+   * Gets ids of the note and of all its parent notes up to the root, starting from the note itself
+   * @param noteId - the ID of note
+   */
+  public async getNoteWithAncestorsIds(noteId: NoteInternalId): Promise<NoteInternalId[]> {
     const query = `
     WITH RECURSIVE note_parents AS (
       SELECT np.note_id, np.parent_id
       FROM ${String(this.database.literal(this.tableName).val)} np
       WHERE np.note_id = :startNoteId
-      UNION ALL
+      UNION
       SELECT nr.note_id, nr.parent_id
       FROM ${String(this.database.literal(this.tableName).val)} nr
       INNER JOIN note_parents np ON np.parent_id = nr.note_id
@@ -239,11 +244,25 @@ export default class NoteRelationsSequelizeStorage {
       type: QueryTypes.SELECT,
     });
 
-    let noteParents = (result as { noteId: number; parentId: number }[])?.map(note => note.parentId) ?? [];
+    const relations = (result ?? []) as { noteId: NoteInternalId; parentId: NoteInternalId }[];
+    const parentIdByNoteId = new Map<NoteInternalId, NoteInternalId>();
 
-    noteParents.reverse();
+    for (const relation of relations) {
+      parentIdByNoteId.set(relation.noteId, relation.parentId);
+    }
 
-    return noteParents;
+    const noteIds: NoteInternalId[] = [];
+    const visitedNoteIds = new Set<NoteInternalId>();
+
+    let currentNoteId: NoteInternalId | null = noteId;
+
+    while (currentNoteId !== null && !visitedNoteIds.has(currentNoteId)) {
+      visitedNoteIds.add(currentNoteId);
+      noteIds.push(currentNoteId);
+      currentNoteId = parentIdByNoteId.get(currentNoteId) ?? null;
+    }
+
+    return noteIds;
   }
 
   /**

@@ -295,42 +295,40 @@ describe('Note API', () => {
     });
 
     test.each([
-      /** Returns 200 and note with accessRights if user is in inherited team with role write */
+      /** Returns 200 and note with accessRights if user is in the root note team with the write role */
       {
         roleInRootTeam: MemberRole.Write,
         intermidiateTeamDefined: false,
         expectedStatusCode: 200,
       },
-      /** Returns 403 and 'Permission denied' message if intermediate team without user was inherited */
+      /** Returns 200 and note with accessRights if user is in the root note team with the write role and is not in the intermediate note team */
       {
         roleInRootTeam: MemberRole.Write,
         intermidiateTeamDefined: true,
         roleInIntermidiateTeam: null,
-        expectedMessage: 'Permission denied',
-        expectedStatusCode: 403,
+        expectedStatusCode: 200,
       },
-      /** Returns 200 and note with accessRights if user is in inherited team with role read */
+      /** Returns 200 and note with accessRights if user is in the root note team with the read role */
       {
         roleInRootTeam: MemberRole.Read,
         intermidiateTeamDefined: false,
         expectedStatusCode: 200,
       },
-      /** Returns 403 and 'Permission denied' message if intermediate team without user was inherited */
+      /** Returns 200 and note with accessRights if user is in the root note team with the read role and is not in the intermediate note team */
       {
         roleInRootTeam: MemberRole.Read,
         intermidiateTeamDefined: true,
         roleInIntermidiateTeam: null,
-        expectedMessage: 'Permission denied',
-        expectedStatusCode: 403,
+        expectedStatusCode: 200,
       },
-      /** Returns 403 and 'Permission denied' message if user is not in inherited team of the note */
+      /** Returns 403 and 'Permission denied' message if user is not in the team of the note or of the root note */
       {
         roleInRootTeam: null,
         intermidiateTeamDefined: false,
         expectedMessage: 'Permission denied',
         expectedStatusCode: 403,
       },
-      /** Returns 403 and 'Permission denied' message if intermediate team without user was inherited */
+      /** Returns 403 and 'Permission denied' message if user is not in the team of the note or of the root note, and the intermediate note has its own team */
       {
         roleInRootTeam: null,
         intermidiateTeamDefined: true,
@@ -338,9 +336,23 @@ describe('Note API', () => {
         expectedMessage: 'Permission denied',
         expectedStatusCode: 403,
       },
-      /** Returns 200 and note if user in inherited team with write role, even if root team have no such a user */
+      /** Returns 200 and note with accessRights if user is in the intermediate note team with the write role, even if the root note team has no such user */
       {
         roleInRootTeam: null,
+        intermidiateTeamDefined: true,
+        roleInIntermidiateTeam: MemberRole.Write,
+        expectedStatusCode: 200,
+      },
+      /** Returns 200 and note with edit rights if the role in the intermediate note team is lower than in the root note team */
+      {
+        roleInRootTeam: MemberRole.Write,
+        intermidiateTeamDefined: true,
+        roleInIntermidiateTeam: MemberRole.Read,
+        expectedStatusCode: 200,
+      },
+      /** Returns 200 and note with edit rights if the role in the intermediate note team is higher than in the root note team */
+      {
+        roleInRootTeam: MemberRole.Read,
         intermidiateTeamDefined: true,
         roleInIntermidiateTeam: MemberRole.Write,
         expectedStatusCode: 200,
@@ -411,9 +423,7 @@ describe('Note API', () => {
         });
       }
 
-      /** Compute canEdit variable */
-
-      const canEdit = (intermidiateTeamDefined === true && roleInIntermidiateTeam === MemberRole.Write) || (intermidiateTeamDefined === false && roleInRootTeam === MemberRole.Write);
+      const canEdit = roleInRootTeam === MemberRole.Write || roleInIntermidiateTeam === MemberRole.Write;
 
       const accessToken = global.auth(randomGuy.id);
 
@@ -437,6 +447,50 @@ describe('Note API', () => {
           canEdit: canEdit,
         } });
       }
+    });
+
+    test('Returns note when the parent notes form a cycle', async () => {
+      const creator = await global.db.insertUser();
+
+      const note = await global.db.insertNote({
+        creatorId: creator.id,
+      });
+
+      const parentNote = await global.db.insertNote({
+        creatorId: creator.id,
+      });
+
+      await global.db.insertNoteSetting({
+        noteId: note.id,
+        isPublic: false,
+      });
+
+      await global.db.insertNoteRelation({
+        noteId: note.id,
+        parentId: parentNote.id,
+      });
+
+      await global.db.insertNoteRelation({
+        noteId: parentNote.id,
+        parentId: note.id,
+      });
+
+      const accessToken = global.auth(creator.id);
+
+      const response = await global.api?.fakeRequest({
+        method: 'GET',
+        headers: {
+          authorization: `Bearer ${accessToken}`,
+        },
+        url: `/note/${note.publicId}`,
+      });
+
+      expect(response?.statusCode).toBe(200);
+      expect(response?.json()).toMatchObject({
+        note: {
+          id: note.publicId,
+        },
+      });
     });
 
     test('Returns note and parent note by note public id with 200 status', async () => {

@@ -40,12 +40,22 @@ export default class TeamRepository {
   }
 
   /**
-   * Get all team members by note id
-   * @param noteId - note id to get all team members
+   * Get team members of several notes, from the first note of the list to the last one
+   * @param noteIds - note ids to get team members
    * @returns team relations
    */
-  public async getInheritedTeamByNoteId(noteId: NoteInternalId): Promise<Team> {
-    return await this.storage.getMembersByNoteId(noteId);
+  public async getMembersByNoteIds(noteIds: NoteInternalId[]): Promise<Team> {
+    return await this.storage.getMembersByNoteIds(noteIds);
+  }
+
+  /**
+   * Get team members of the user in several notes
+   * @param userId - id of the user
+   * @param noteIds - note ids to get team members
+   * @returns team relations
+   */
+  public async getMembersByUserIdAndNoteIds(userId: User['id'], noteIds: NoteInternalId[]): Promise<Team> {
+    return await this.storage.getMembersByUserIdAndNoteIds(userId, noteIds);
   }
 
   /**

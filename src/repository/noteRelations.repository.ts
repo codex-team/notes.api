@@ -78,6 +78,15 @@ export default class NoteRelationsRepository {
   }
 
   /**
+   * Get ids of the note and of all its parent notes up to the root, starting from the note itself
+   * @param noteId - id of the current note
+   * @returns an array of note ids
+   */
+  public async getNoteWithAncestorsIds(noteId: NoteInternalId): Promise<NoteInternalId[]> {
+    return await this.storage.getNoteWithAncestorsIds(noteId);
+  }
+
+  /**
    * Get the ultimate parent of a note with note id
    * @param noteId - note id to get ultimate parent
    * @returns - note id of the ultimate parent

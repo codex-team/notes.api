@@ -42,7 +42,9 @@ export default class NoteSettingsService {
   }
 
   /**
-   * Add user to the team by invitation hash
+   * Add user to the team by invitation hash.
+   *
+   * User gets the read role in this note.
    * @param invitationHash - hash for joining to the team
    * @param userId - user to add
    */
@@ -57,35 +59,31 @@ export default class NoteSettingsService {
       throw new DomainError(`Wrong invitation`);
     }
 
+    const noteId = noteSettings.noteId;
+
     /**
      * Try to get team member by user and note id
      */
-    const member = await this.teamRepository.getTeamMemberByNoteAndUserId(userId, noteSettings.noteId);
+    const member = await this.teamRepository.getTeamMemberByNoteAndUserId(userId, noteId);
 
-    if (member !== null) {
-      return {
-        noteId: await this.shared.note.getNotePublicIdByInternal(member.noteId),
-        userId: member.userId,
-        role: member.role,
-      };
+    if (member === null) {
+      const teamMember = await this.teamRepository.createTeamMembership({
+        noteId,
+        userId,
+        role: defaultUserRole,
+      });
+
+      this.logger.info('Team member joined', {
+        userId,
+        noteId: teamMember.noteId,
+        role: teamMember.role,
+      });
     }
 
-    const teamMember = await this.teamRepository.createTeamMembership({
-      noteId: noteSettings.noteId,
-      userId,
-      role: defaultUserRole,
-    });
-
-    this.logger.info('Team member joined', {
-      userId,
-      noteId: teamMember.noteId,
-      role: teamMember.role,
-    });
-
     return {
-      noteId: await this.shared.note.getNotePublicIdByInternal(teamMember.noteId),
-      userId: teamMember.userId,
-      role: teamMember.role,
+      noteId: await this.shared.note.getNotePublicIdByInternal(noteId),
+      userId,
+      role: await this.getUserRoleByUserIdAndNoteId(userId, noteId) ?? defaultUserRole,
     };
   }
 
@@ -175,30 +173,36 @@ export default class NoteSettingsService {
    * @param noteId - note id where user should have role
    */
   public async getUserRoleByUserIdAndNoteId(userId: User['id'], noteId: NoteInternalId): Promise<MemberRole | undefined> {
-    const team = await this.getInheritedTeamByNoteId(noteId);
+    const noteIds = await this.shared.note.getNoteWithAncestorsIds(noteId);
+    const members = await this.teamRepository.getMembersByUserIdAndNoteIds(userId, noteIds);
 
-    return team.find(teamMember => teamMember.userId === userId)?.role;
+    if (members.some(member => member.role === MemberRole.Write)) {
+      return MemberRole.Write;
+    }
+
+    return members[0]?.role;
   }
 
   /**
-   * Get all team members by note id
+   * Get all team members by note id, including its own members and members of the parent notes teams.
    * @param noteId - note id to get all team members
    * @returns team members
    */
   public async getInheritedTeamByNoteId(noteId: NoteInternalId): Promise<Team> {
-    let team = await this.teamRepository.getInheritedTeamByNoteId(noteId);
-    let parentId = await this.shared.note.getParentNoteIdByNoteId(noteId);
+    const noteIds = await this.shared.note.getNoteWithAncestorsIds(noteId);
+    const members = await this.teamRepository.getMembersByNoteIds(noteIds);
 
-    /**
-     * team.length === 1 means that team contains only creator or owner, it means that team is not specified by user
-     * parentId === null means that note has no parent to inherit its team
-     */
-    while (team.length === 1 && parentId !== null) {
-      team = await this.teamRepository.getInheritedTeamByNoteId(parentId);
-      parentId = await this.shared.note.getParentNoteIdByNoteId(parentId);
+    const teamByUserId = new Map<User['id'], TeamMember>();
+
+    for (const member of members) {
+      const knownMember = teamByUserId.get(member.userId);
+
+      if (knownMember === undefined || (member.role === MemberRole.Write && knownMember.role === MemberRole.Read)) {
+        teamByUserId.set(member.userId, member);
+      }
     }
 
-    return team;
+    return Array.from(teamByUserId.values());
   }
 
   /**

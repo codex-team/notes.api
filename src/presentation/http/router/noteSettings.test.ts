@@ -121,28 +121,27 @@ describe('NoteSettings API', () => {
     });
 
     test.each([
-      /** Returns note note settings with 200 status if user is in inherited team with role write */
+      /** Returns note settings with 200 status if user is in the root note team with the write role */
       {
         roleInRootTeam: MemberRole.Write,
         intermidiateTeamDefined: false,
         expectedStatusCode: 200,
       },
-      /** Returns 403 and 'Permission denied' message if intermediate team without user was inherited */
+      /** Returns note settings with 200 status if user is in the root note team with the write role and is not in the intermediate note team */
       {
         roleInRootTeam: MemberRole.Write,
         intermidiateTeamDefined: true,
         roleInIntermidiateTeam: null,
-        expectedMessage: 'Permission denied',
-        expectedStatusCode: 403,
+        expectedStatusCode: 200,
       },
-      /** Returns 403 and 'Permission denied' message if user is in inherited team with role read */
+      /** Returns 403 and 'Permission denied' message if user is in the root note team with the read role */
       {
         roleInRootTeam: MemberRole.Read,
         intermidiateTeamDefined: false,
         expectedMessage: 'Permission denied',
         expectedStatusCode: 403,
       },
-      /** Returns 403 and 'Permission denied' message if intermediate team without user was inherited */
+      /** Returns 403 and 'Permission denied' message if user is in the root note team with the read role and is not in the intermediate note team */
       {
         roleInRootTeam: MemberRole.Read,
         intermidiateTeamDefined: true,
@@ -150,14 +149,14 @@ describe('NoteSettings API', () => {
         expectedMessage: 'Permission denied',
         expectedStatusCode: 403,
       },
-      /** Returns 403 and 'Permission denied' message if user is not in inherited team of the note */
+      /** Returns 403 and 'Permission denied' message if user is not in the team of the note or of the root note */
       {
         roleInRootTeam: null,
         intermidiateTeamDefined: false,
         expectedMessage: 'Permission denied',
         expectedStatusCode: 403,
       },
-      /** Returns 403 and 'Permission denied' message if intermediate team without user was inherited */
+      /** Returns 403 and 'Permission denied' message if user is not in the team of the note or of the root note, and the intermediate note has its own team */
       {
         roleInRootTeam: null,
         intermidiateTeamDefined: true,
@@ -165,9 +164,23 @@ describe('NoteSettings API', () => {
         expectedMessage: 'Permission denied',
         expectedStatusCode: 403,
       },
-      /** Returns 200 and note if user in inherited team with write role, even if root team have no such a user */
+      /** Returns 200 and note settings if user is in the intermediate note team with the write role, even if the root note team has no such user */
       {
         roleInRootTeam: null,
+        intermidiateTeamDefined: true,
+        roleInIntermidiateTeam: MemberRole.Write,
+        expectedStatusCode: 200,
+      },
+      /** Returns note settings with 200 status if the role in the intermediate note team is lower than in the root note team */
+      {
+        roleInRootTeam: MemberRole.Write,
+        intermidiateTeamDefined: true,
+        roleInIntermidiateTeam: MemberRole.Read,
+        expectedStatusCode: 200,
+      },
+      /** Returns note settings with 200 status if the role in the intermediate note team is higher than in the root note team */
+      {
+        roleInRootTeam: MemberRole.Read,
         intermidiateTeamDefined: true,
         roleInIntermidiateTeam: MemberRole.Write,
         expectedStatusCode: 200,
@@ -399,6 +412,84 @@ describe('NoteSettings API', () => {
             message: expectedMessage,
           });
       }
+    });
+
+    test('Returns each member of the note and of its parent notes once with the highest role', async () => {
+      const creator = await global.db.insertUser();
+      const ownMember = await global.db.insertUser();
+      const parentMember = await global.db.insertUser();
+      const sharedMember = await global.db.insertUser();
+
+      const parentNote = await global.db.insertNote({
+        creatorId: creator.id,
+      });
+
+      await global.db.insertNoteTeam({
+        noteId: parentNote.id,
+        userId: parentMember.id,
+        role: MemberRole.Read,
+      });
+
+      await global.db.insertNoteTeam({
+        noteId: parentNote.id,
+        userId: sharedMember.id,
+        role: MemberRole.Write,
+      });
+
+      const childNote = await global.db.insertNote({
+        creatorId: creator.id,
+      });
+
+      await global.db.insertNoteRelation({
+        noteId: childNote.id,
+        parentId: parentNote.id,
+      });
+
+      await global.db.insertNoteTeam({
+        noteId: childNote.id,
+        userId: ownMember.id,
+        role: MemberRole.Write,
+      });
+
+      await global.db.insertNoteTeam({
+        noteId: childNote.id,
+        userId: sharedMember.id,
+        role: MemberRole.Read,
+      });
+
+      const accessToken = global.auth(creator.id);
+
+      const response = await global.api?.fakeRequest({
+        method: 'GET',
+        headers: {
+          authorization: `Bearer ${accessToken}`,
+        },
+        url: `/note-settings/${childNote.publicId}/team`,
+      });
+
+      expect(response?.statusCode).toBe(200);
+      expect(response?.json()).toMatchObject([
+        {
+          noteId: childNote.id,
+          role: MemberRole.Write,
+          userId: creator.id,
+        },
+        {
+          noteId: childNote.id,
+          role: MemberRole.Write,
+          userId: ownMember.id,
+        },
+        {
+          noteId: parentNote.id,
+          role: MemberRole.Write,
+          userId: sharedMember.id,
+        },
+        {
+          noteId: parentNote.id,
+          role: MemberRole.Read,
+          userId: parentMember.id,
+        },
+      ]);
     });
 
     test('Returns status 404 when the public id does not exist', async () => {
