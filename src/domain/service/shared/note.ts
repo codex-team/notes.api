@@ -8,10 +8,10 @@ import type { NotePublicId } from '@domain/entities/note.js';
 
 export default interface NoteServiceSharedMethods {
   /**
-   * Get parent note id by note id
+   * Get ids of the note and of all its parent notes up to the root, starting from the note itself
    * @param noteId - id of the current note
    */
-  getParentNoteIdByNoteId(noteId: NoteInternalId): Promise<NoteInternalId | null>;
+  getNoteWithAncestorsIds(noteId: NoteInternalId): Promise<NoteInternalId[]>;
 
   /**
    * Get note public id by it's internal id

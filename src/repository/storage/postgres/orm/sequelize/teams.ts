@@ -1,5 +1,5 @@
 import type { Sequelize, InferAttributes, InferCreationAttributes, CreationOptional, ModelStatic } from 'sequelize';
-import { Model, DataTypes } from 'sequelize';
+import { Model, DataTypes, Op } from 'sequelize';
 import type Orm from '@repository/storage/postgres/orm/sequelize/index.js';
 import { NoteModel } from '@repository/storage/postgres/orm/sequelize/note.js';
 import type { Team, TeamMemberCreationAttributes, TeamMember } from '@domain/entities/team.js';
@@ -175,14 +175,38 @@ export default class TeamsSequelizeStorage {
   }
 
   /**
-   * Get all team members by note id
-   * @param noteId - note id to get all team members
+   * Get team members of several notes, from the first note of the list to the last one
+   * @param noteIds - note ids to get team members
    * @returns team relations
    */
-  public async getMembersByNoteId(noteId: NoteInternalId): Promise<Team> {
+  public async getMembersByNoteIds(noteIds: NoteInternalId[]): Promise<Team> {
     return await this.model.findAll({
       where: {
-        noteId,
+        noteId: {
+          [Op.in]: noteIds,
+        },
+      },
+      order: [
+        [this.database.literal('ARRAY_POSITION(ARRAY[:noteIds]::int[], note_id)'), 'ASC'],
+        ['id', 'ASC'],
+      ],
+      replacements: { noteIds },
+    });
+  }
+
+  /**
+   * Get team members of the user in several notes
+   * @param userId - id of the user
+   * @param noteIds - note ids to get team members
+   * @returns team relations
+   */
+  public async getMembersByUserIdAndNoteIds(userId: User['id'], noteIds: NoteInternalId[]): Promise<Team> {
+    return await this.model.findAll({
+      where: {
+        userId,
+        noteId: {
+          [Op.in]: noteIds,
+        },
       },
     });
   }
